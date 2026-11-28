@@ -119,7 +119,7 @@ def reg(data: AuthRequest, response: Response, db: Session = Depends(get_db)):
     if exists:
         raise HTTPException(statuc_code=200, detail="Этот юзернейм занят")
 
-    user = Users(name=check_name, username= check_name, password = hash_password(data.password))
+    user = Users(name=check_name, username= check_username, password = hash_password(data.password))
     db.add(user)
     db.commit()
     db.refresh(user)
