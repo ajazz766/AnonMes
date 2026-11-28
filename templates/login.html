@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Вход — Anonmes</title>
+    <link rel="stylesheet" href="/static/auth.css">
+</head>
+<body>
+    <main class="auth-card">
+        <div class="auth-header">
+            <div class="auth-logo">A</div>
+            <h1>Вход</h1>
+            <p>С возвращением в Anonmes</p>
+        </div>
+
+        <form id="login-form" class="auth-form" action="/login" method="post" autocomplete="off">
+            <div class="field">
+                <label for="username">Никнейм</label>
+                <input type="text" id="username" name="username" maxlength="50" placeholder="Твой никнейм" required>
+            </div>
+
+            <div class="field">
+                <label for="password">Пароль</label>
+                <input type="password" id="password" name="password" placeholder="Введи пароль" required>
+            </div>
+
+            <div class="auth-error" id="auth-error" hidden></div>
+
+            <button type="submit" class="auth-btn">Войти</button>
+        </form>
+
+        <div class="auth-footer">
+            <span>Нет аккаунта?</span>
+            <a href="/register">Зарегистрироваться</a>
+        </div>
+    </main>
+
+    <script>
+        const form = document.getElementById("login-form");
+        const errorBox = document.getElementById("auth-error");
+        const submitBtn = form.querySelector(".auth-btn");
+
+        function showError(msg) {
+            errorBox.textContent = msg;
+            errorBox.hidden = false;
+        }
+
+        function hideError() {
+            errorBox.textContent = "";
+            errorBox.hidden = true;
+        }
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideError();
+
+            const payload = {
+                username: form.username.value.trim(),
+                password: form.password.value
+            };
+
+            if (!payload.username || !payload.password) {
+                showError("Введи логин и пароль");
+                return;
+            }
+
+            submitBtn.disabled = true;
+
+            try {
+                const res = await fetch("/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    window.location.href = "/";
+                    return;
+                }
+
+                const data = await res.json().catch(() => ({}));
+                showError(data.detail || "Неверный логин или пароль");
+            } catch {
+                showError("Не удалось достучаться до сервера");
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

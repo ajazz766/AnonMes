@@ -1,0 +1,156 @@
+# Импорты
+from contextlib import asynccontextmanager
+import os
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from pwdlib import PasswordHash
+from pydantic import BaseModel
+from sqlalchemy import String, create_engine, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+import uvicorn
+from itsdangerous import URLSafeTimedSerializer
+from fastapi import Response
+
+
+# Бд
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATABASE_URL = f"sqlite:///{os.path.join(BASE_DIR, 'anonmes.db')}"
+SECRET_KEY = "change-me-to-a-random-secret-key"
+COOKIE_NAME = "anonmes_session"
+
+
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+serializer = URLSafeTimedSerializer(SECRET_KEY)
+password_hash = PasswordHash.recommended()
+
+
+def hash_password(plain_password: str) -> str:
+    return password_hash.hash(plain_password)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return password_hash.verify(plain_password, hashed_password)
+
+
+def set_auth_cookie(response: Response, user_id: int) -> None:
+    token = serializer.dumps({"user_id": user_id})
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+    )
+
+class Base(DeclarativeBase):
+    pass
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+class Users(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    password: Mapped[str] = mapped_column(String(255))
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> Users | None:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return None
+
+    try:
+        payload = serializer.loads(token)
+    except (BadSignature, SignatureExpired):
+        return None
+
+    user_id = payload.get("user_id")
+    if not isinstance(user_id, int):
+        return None
+
+    return db.scalar(select(Users).where(Users.id == user_id))
+
+# Фастапи
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+
+
+@app.get("/")
+def get_main_page(user: Users | None = Depends(get_current_user)):
+    if user is None:
+        return RedirectResponse(url="/register", status_code=302)
+    return FileResponse(os.path.join(BASE_DIR, "templates", "index.html"))
+
+class AuthRequest(BaseModel):
+    name: str
+    username: str
+    password: str
+
+@app.get("/register")
+def registration():
+    
+    return FileResponse(os.path.join(BASE_DIR, "templates", "register.html"))
+
+@app.post("/register")
+def reg(data: AuthRequest, response: Response, db: Session = Depends(get_db)):
+    check_name = data.name.strip()
+    check_username = data.username.strip()
+    
+    if not check_name or not check_username or not data.password:
+        raise HTTPException(status_code=400, detail="Заполни все поля")
+
+    exists = db.scalar(select(Users).where(Users.username == check_username))
+    if exists:
+        raise HTTPException(statuc_code=200, detail="Этот юзернейм занят")
+
+    user = Users(name=check_name, username= check_name, password = hash_password(data.password))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    set_auth_cookie(response, user.id)
+    return {"id": user.id, "username": user.username, "name": user.name}
+
+
+
+@app.get("/login")
+def log():
+    return FileResponse(os.path.join(BASE_DIR, "templates", "login.html"))
+
+
+class loginSchema(BaseModel):
+    username: str
+    password: str
+    
+@app.post("/login")
+def login(data: loginSchema, response: Response,db: Session = Depends(get_db)):
+    check_username = data.username
+    if not check_username or not data.password:
+        raise HTTPException(status_code=400, detail="Введи логин и пароль")
+    proverka = db.scalar(select(Users).where(Users.username == check_username))
+    if not proverka or not verify_password(data.password, proverka.password):
+        raise HTTPException(status_code=401, detail="Неверный логин или пароль")         
+
+    redirect = RedirectResponse(url="/", status_code=303)
+    set_auth_cookie(redirect, proverka.id)
+    return redirect
+
+
+if __name__ == "__main__":
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

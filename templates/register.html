@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Регистрация — Anonmes</title>
+    <link rel="stylesheet" href="/static/auth.css">
+</head>
+<body>
+    <main class="auth-card">
+        <div class="auth-header">
+            <div class="auth-logo">A</div>
+            <h1>Регистрация</h1>
+            <p>Создай аккаунт для входа в Anonmes</p>
+        </div>
+
+        <form id="register-form" class="auth-form" action="/register" method="post" autocomplete="off">
+            <div class="field">
+                <label for="name">Имя</label>
+                <input type="text" id="name" name="name" maxlength="50" placeholder="Как к тебе обращаться" required>
+            </div>
+
+            <div class="field">
+                <label for="username">Никнейм</label>
+                <input type="text" id="username" name="username" maxlength="50" placeholder="Например, ghost_01" required>
+            </div>
+
+            <div class="field">
+                <label for="password">Пароль</label>
+                <input type="password" id="password" name="password" placeholder="Придумай пароль" required>
+            </div>
+
+            <div class="auth-error" id="auth-error" hidden></div>
+
+            <button type="submit" class="auth-btn">Зарегистрироваться</button>
+        </form>
+
+        <div class="auth-footer">
+            <span>Уже есть аккаунт?</span>
+            <a href="/login">Войти</a>
+        </div>
+    </main>
+
+    <script>
+        const form = document.getElementById("register-form");
+        const errorBox = document.getElementById("auth-error");
+        const submitBtn = form.querySelector(".auth-btn");
+
+        function showError(msg) {
+            errorBox.textContent = msg;
+            errorBox.hidden = false;
+        }
+
+        function hideError() {
+            errorBox.textContent = "";
+            errorBox.hidden = true;
+        }
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideError();
+
+            const payload = {
+                name: form.name.value.trim(),
+                username: form.username.value.trim(),
+                password: form.password.value
+            };
+
+            if (!payload.name || !payload.username || !payload.password) {
+                showError("Заполни все поля");
+                return;
+            }
+
+            submitBtn.disabled = true;
+
+            try {
+                const res = await fetch("/register", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    window.location.href = "/";
+                    return;
+                }
+
+                const data = await res.json().catch(() => ({}));
+                showError(data.detail || "Ошибка регистрации");
+            } catch {
+                showError("Не удалось достучаться до сервера");
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
