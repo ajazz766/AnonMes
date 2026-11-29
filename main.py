@@ -19,13 +19,14 @@ from pydantic import BaseModel
 from sqlalchemy import String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 import uvicorn
-
+ 
 
 # Бд
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_URL = f"sqlite:///{os.path.join(BASE_DIR, 'anonmes.db')}"
 SECRET_KEY = "change-me-to-a-random-secret-key"
 COOKIE_NAME = "anonmes_session"
+COOKIE_MAX_AGE = 60 * 60 * 24 * 7  #7 дней
 
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
@@ -47,6 +48,7 @@ def set_auth_cookie(response: Response, user_id: int) -> None:
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
+        max_age=COOKIE_MAX_AGE,
         httponly=True,
         samesite="lax",
     )
@@ -77,7 +79,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Users |
         return None
 
     try:
-        payload = serializer.loads(token)
+        payload = serializer.loads(token, max_age=COOKIE_MAX_AGE)
     except (BadSignature, SignatureExpired):
         return None
 
@@ -94,7 +96,12 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    lifespan=lifespan,
+    docs_url=None,       # /docs (Swagger UI)
+    redoc_url=None,      # /redoc
+    openapi_url=None,    # /openapi.json
+)
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 
@@ -163,11 +170,32 @@ def login(data: loginSchema, response: Response,db: Session = Depends(get_db)):
 class searchUser(BaseModel):
     username: str
 
+@app.get("/me")
+def get_me(current_user: Users | None = Depends(get_current_user)):
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Не авторизован")
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "username": current_user.username,
+    }
+
+
 @app.post("/searchUser")
-def search(data: searchUser, db: Session = Depends(get_db)):
+def search(
+    data: searchUser,
+    db: Session = Depends(get_db),
+    current_user: Users | None = Depends(get_current_user),
+):
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Не авторизован")
+
     username = data.username.strip()
     if not username:
         raise HTTPException(status_code=400, detail="Введи никнейм")
+
+    if username == current_user.username:
+        raise HTTPException(status_code=400, detail="Нельзя добавить самого себя")
 
     result = db.scalar(select(Users).where(Users.username == username))
     if not result:

@@ -2,6 +2,20 @@ const searchInput = document.getElementById("search-input");
 const chatList = document.getElementById("chat-list");
 const chatUserName = document.getElementById("chat-user-name");
 
+let currentUsername = null;
+
+async function loadCurrentUser() {
+    try {
+        const res = await fetch("/me");
+        if (res.ok) {
+            const me = await res.json();
+            currentUsername = me.username;
+        }
+    } catch (err) {
+        console.error("Не удалось получить текущего юзера:", err);
+    }
+}
+
 function setActiveChat(item) {
     document.querySelectorAll(".chat-item").forEach((el) => el.classList.remove("active"));
     item.classList.add("active");
@@ -13,6 +27,11 @@ function setActiveChat(item) {
 }
 
 function addUserToList(user) {
+    if (currentUsername && user.username === currentUsername) {
+        console.warn("Нельзя добавить самого себя");
+        return;
+    }
+
     const existing = chatList.querySelector(`[data-username="${CSS.escape(user.username)}"]`);
     if (existing) {
         setActiveChat(existing);
@@ -54,6 +73,11 @@ searchInput.addEventListener("keydown", async (e) => {
     const username = searchInput.value.trim();
     if (!username) return;
 
+    if (currentUsername && username === currentUsername) {
+        console.warn("Нельзя добавить самого себя");
+        return;
+    }
+
     try {
         const res = await fetch("/searchUser", {
             method: "POST",
@@ -74,3 +98,5 @@ searchInput.addEventListener("keydown", async (e) => {
         console.error("Ошибка запроса:", err);
     }
 });
+
+loadCurrentUser();
