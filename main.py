@@ -1,7 +1,16 @@
 # Импорты
 from contextlib import asynccontextmanager
 import os
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -10,8 +19,6 @@ from pydantic import BaseModel
 from sqlalchemy import String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 import uvicorn
-from itsdangerous import URLSafeTimedSerializer
-from fastapi import Response
 
 
 # Бд
@@ -117,7 +124,7 @@ def reg(data: AuthRequest, response: Response, db: Session = Depends(get_db)):
 
     exists = db.scalar(select(Users).where(Users.username == check_username))
     if exists:
-        raise HTTPException(status_code=200, detail="Этот юзернейм занят")
+        raise HTTPException(status_code=400, detail="Этот юзернейм занят")
 
     user = Users(name=check_name, username= check_username, password = hash_password(data.password))
     db.add(user)
