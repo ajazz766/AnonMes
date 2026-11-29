@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anonmes</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app">
+        <!-- Левая панель (сайдбар) -->
+        <aside class="sidebar">
+            <div class="sidebar-top">
+                <button class="profile-btn" id="profile-btn" title="Профиль">
+                    Profile
+                </button>
+
+                <div class="search-box">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="11" cy="11" r="7"></circle>
+                        <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input 
+                        type="text" 
+                        id="search-input" 
+                        class="search-input" 
+                        placeholder="Search" 
+                        autocomplete="off"
+                    >
+                </div>
+            </div>
+
+            <!-- Список чатов / результатов поиска -->
+            <div class="chat-list" id="chat-list">
+                <div class="chat-item active" data-username="user1">
+                    <div class="avatar">avatar</div>
+                    <div class="chat-item-info">
+                        <span class="chat-item-name">Имя собеседника</span>
+                        <span class="chat-item-preview">Последнее сообщение...</span>
+                    </div>
+                </div>
+
+                <div class="chat-item" data-username="user2">
+                    <div class="avatar">avatar</div>
+                    <div class="chat-item-info">
+                        <span class="chat-item-name">Имя собеседника</span>
+                        <span class="chat-item-preview">@username</span>
+                    </div>
+                </div>
+
+                <div class="chat-item" data-username="user3">
+                    <div class="avatar">avatar</div>
+                    <div class="chat-item-info">
+                        <span class="chat-item-name">Имя собеседника</span>
+                        <span class="chat-item-preview">@username</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Правая область (чат) -->
+        <main class="chat-area">
+            <!-- Заглушка, когда ни один чат не открыт (можно скрывать классом .hidden) -->
+            <div class="empty-state hidden" id="empty-state">
+                <p>Выбери собеседника или найди по нику, чтобы начать чат</p>
+                <span>Сообщения живут только в оперативной памяти текущей сессии</span>
+            </div>
+
+            <!-- Активное окно чата -->
+            <div class="chat-window" id="chat-window">
+                <header class="chat-header">
+                    <div class="chat-header-user">
+                        <div class="avatar avatar-sm">avatar</div>
+                        <div>
+                            <div class="chat-header-name" id="chat-user-name">Имя собеседника</div>
+                            <div class="chat-header-status" id="chat-user-status">в сети</div>
+                        </div>
+                    </div>
+                    <div class="chat-header-badge">in-memory</div>
+                </header>
+
+                <div class="messages-container" id="messages-container">
+                    <div class="message incoming">
+                        <div class="message-bubble">
+                            Здарова, это тестовое входящее сообщение
+                        </div>
+                        <span class="message-time">01:14</span>
+                    </div>
+
+                    <div class="message outgoing">
+                        <div class="message-bubble">
+                            Привет! Всё работает чисто через WebSocket без записи в БД
+                        </div>
+                        <span class="message-time">01:15</span>
+                    </div>
+                </div>
+
+                <form class="chat-input-bar" id="message-form">
+                    <input 
+                        type="text" 
+                        id="message-input" 
+                        class="message-input" 
+                        placeholder="Написать сообщение..." 
+                        autocomplete="off"
+                    >
+                    <button type="submit" class="send-btn" title="Отправить">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                    </button>
+                </form>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

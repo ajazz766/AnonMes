@@ -117,7 +117,7 @@ def reg(data: AuthRequest, response: Response, db: Session = Depends(get_db)):
 
     exists = db.scalar(select(Users).where(Users.username == check_username))
     if exists:
-        raise HTTPException(statuc_code=200, detail="Этот юзернейм занят")
+        raise HTTPException(status_code=200, detail="Этот юзернейм занят")
 
     user = Users(name=check_name, username= check_username, password = hash_password(data.password))
     db.add(user)
@@ -151,6 +151,25 @@ def login(data: loginSchema, response: Response,db: Session = Depends(get_db)):
     set_auth_cookie(redirect, proverka.id)
     return redirect
 
+
+
+class searchUser(BaseModel):
+    username: str
+
+@app.post("/searchUser")
+def search(data: searchUser, db: Session = Depends(get_db)):
+    username = data.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Введи никнейм")
+
+    result = db.scalar(select(Users).where(Users.username == username))
+    if not result:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    return {
+        "name": result.name,
+        "username": result.username,
+    }
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

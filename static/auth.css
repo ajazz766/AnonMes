@@ -1,65 +1,77 @@
-:root {
-    --bg-main: #0e1621;
-    --bg-card: #17212b;
-    --bg-input: #242f3d;
-    --bg-input-focus: #2a3747;
-    --accent: #5288c1;
-    --accent-hover: #649bd4;
-    --text-primary: #f5f5f5;
-    --text-secondary: #7f91a4;
-    --border-color: #0b121b;
-    --error-bg: rgba(226, 76, 75, 0.14);
-    --error-text: #ff6b6b;
-}
-
 * {
-    box-sizing: border-box;
     margin: 0;
     padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --bg-main: #08090C;
+    --bg-card: #111318;
+    --bg-input: #060709;
+    --bg-btn: #1E2433;
+    --bg-btn-hover: #273045;
+    --border-subtle: #1C1F27;
+    --border-focus: #2E3442;
+    --border-btn: #2A3246;
+    --text-primary: #F3F4F6;
+    --text-secondary: #7C8290;
+    --error-bg: rgba(239, 68, 68, 0.08);
+    --error-border: rgba(239, 68, 68, 0.28);
+    --error-text: #F87171;
 }
 
 body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     background-color: var(--bg-main);
     color: var(--text-primary);
     min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
+    padding: 20px;
 }
 
+/* Основная карточка */
 .auth-card {
     width: 100%;
-    max-width: 380px;
+    max-width: 390px;
     background-color: var(--bg-card);
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
-    padding: 28px 24px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 16px;
+    padding: 32px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
 }
 
+/* Шапка карточки */
 .auth-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     text-align: center;
-    margin-bottom: 24px;
+    gap: 8px;
 }
 
 .auth-logo {
-    width: 54px;
-    height: 54px;
-    margin: 0 auto 14px;
+    width: 46px;
+    height: 46px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #3b76b0, #5288c1);
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 18px;
+    font-weight: 700;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
-    font-weight: 700;
+    margin-bottom: 4px;
 }
 
 .auth-header h1 {
-    font-size: 21px;
+    font-size: 20px;
     font-weight: 600;
-    margin-bottom: 6px;
+    letter-spacing: -0.01em;
 }
 
 .auth-header p {
@@ -67,29 +79,33 @@ body {
     color: var(--text-secondary);
 }
 
+/* Форма */
 .auth-form {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
 }
 
 .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
 }
 
 .field label {
-    font-size: 13px;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--text-secondary);
+    padding-left: 2px;
 }
 
 .field input {
     width: 100%;
+    height: 44px;
     background-color: var(--bg-input);
-    border: 1px solid transparent;
+    border: 1px solid var(--border-subtle);
     border-radius: 10px;
-    padding: 11px 13px;
+    padding: 0 14px;
     color: var(--text-primary);
     font-size: 14px;
     outline: none;
@@ -97,63 +113,87 @@ body {
 }
 
 .field input::placeholder {
-    color: var(--text-secondary);
+    color: #4D5361;
 }
 
 .field input:focus {
-    background-color: var(--bg-input-focus);
-    border-color: var(--accent);
+    border-color: var(--border-focus);
 }
 
+/* Фикс против белого фона при автозаполнении браузера */
+.field input:-webkit-autofill,
+.field input:-webkit-autofill:hover,
+.field input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--text-primary);
+    -webkit-box-shadow: 0 0 0 1000px var(--bg-input) inset;
+    transition: background-color 5000s ease-in-out 0s;
+}
+
+/* Блок ошибки */
 .auth-error {
     background-color: var(--error-bg);
+    border: 1px solid var(--error-border);
     color: var(--error-text);
     font-size: 13px;
-    padding: 9px 12px;
-    border-radius: 8px;
+    line-height: 1.4;
+    padding: 10px 12px;
+    border-radius: 10px;
+    text-align: center;
 }
 
+.auth-error[hidden] {
+    display: none;
+}
+
+/* Кнопка отправки */
 .auth-btn {
     margin-top: 4px;
     width: 100%;
-    background-color: var(--accent);
-    color: #fff;
-    border: none;
+    height: 44px;
+    background-color: var(--bg-btn);
+    border: 1px solid var(--border-btn);
     border-radius: 10px;
-    padding: 11px 14px;
+    color: var(--text-primary);
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 0.15s, transform 0.1s;
+    transition: background-color 0.15s, border-color 0.15s, transform 0.1s;
 }
 
-.auth-btn:hover {
-    background-color: var(--accent-hover);
+.auth-btn:hover:not(:disabled) {
+    background-color: var(--bg-btn-hover);
+    border-color: #36415B;
 }
 
-.auth-btn:active {
+.auth-btn:active:not(:disabled) {
     transform: scale(0.99);
 }
 
+.auth-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Нижняя ссылка */
 .auth-footer {
-    margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border-color);
-    text-align: center;
-    font-size: 13px;
-    color: var(--text-secondary);
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 18px;
     display: flex;
+    align-items: center;
     justify-content: center;
     gap: 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
 }
 
 .auth-footer a {
-    color: var(--accent);
+    color: var(--text-primary);
     text-decoration: none;
     font-weight: 500;
+    transition: opacity 0.15s;
 }
 
 .auth-footer a:hover {
-    color: var(--accent-hover);
     text-decoration: underline;
+    opacity: 0.9;
 }
