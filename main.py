@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager
 import os
 
+from dotenv import load_dotenv
 from fastapi import (
     Depends,
     FastAPI,
@@ -19,14 +20,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 import uvicorn
- 
 
 # Бд
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 DATABASE_URL = f"sqlite:///{os.path.join(BASE_DIR, 'anonmes.db')}"
-SECRET_KEY = "change-me-to-a-random-secret-key"
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY is not set in .env")
+
 COOKIE_NAME = "anonmes_session"
-COOKIE_MAX_AGE = 60 * 60 * 24 * 7  #7 дней
+COOKIE_MAX_AGE = 60 * 60 * 24 * 7  # 7 дней
 
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
