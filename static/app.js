@@ -59,6 +59,14 @@ function clearSearchNotice() {
     }
 }
 
+function formatApiError(data, fallback = "Произошла ошибка") {
+    if (!data) return fallback;
+    if (Array.isArray(data.detail)) {
+        return data.detail[0]?.msg || fallback;
+    }
+    return data.detail || fallback;
+}
+
 async function loadCurrentUser() {
     try {
         const res = await fetch("/me");
@@ -216,7 +224,7 @@ function openProfileModal() {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
                 statusMsg.style.color = "#f87171";
-                statusMsg.textContent = data.detail || "Не удалось обновить имя";
+                statusMsg.textContent = formatApiError(data, "Не удалось обновить имя");
                 return;
             }
 
@@ -244,11 +252,131 @@ function openProfileModal() {
     handleEl.style.opacity = "0.7";
     handleEl.textContent = currentUser?.username ? `@${currentUser.username}` : "";
 
+    const passwordBox = document.createElement("div");
+    passwordBox.style.display = "none";
+    passwordBox.style.flexDirection = "column";
+    passwordBox.style.gap = "7px";
+    passwordBox.style.padding = "10px";
+    passwordBox.style.borderRadius = "10px";
+    passwordBox.style.background = "#0d1017";
+    passwordBox.style.border = "1px solid rgba(255, 255, 255, 0.1)";
+
+    const oldPassInput = document.createElement("input");
+    oldPassInput.type = "password";
+    oldPassInput.placeholder = "Старый пароль";
+    oldPassInput.autocomplete = "current-password";
+    oldPassInput.style.width = "100%";
+    oldPassInput.style.boxSizing = "border-box";
+    oldPassInput.style.padding = "7px 10px";
+    oldPassInput.style.borderRadius = "8px";
+    oldPassInput.style.border = "1px solid rgba(255, 255, 255, 0.16)";
+    oldPassInput.style.background = "#141820";
+    oldPassInput.style.color = "#f9fafb";
+
+    const newPassInput = document.createElement("input");
+    newPassInput.type = "password";
+    newPassInput.placeholder = "Новый пароль";
+    newPassInput.autocomplete = "new-password";
+    newPassInput.style.width = "100%";
+    newPassInput.style.boxSizing = "border-box";
+    newPassInput.style.padding = "7px 10px";
+    newPassInput.style.borderRadius = "8px";
+    newPassInput.style.border = "1px solid rgba(255, 255, 255, 0.16)";
+    newPassInput.style.background = "#141820";
+    newPassInput.style.color = "#f9fafb";
+
+    const confirmPassBtn = document.createElement("button");
+    confirmPassBtn.type = "button";
+    confirmPassBtn.textContent = "Сохранить пароль";
+    confirmPassBtn.style.width = "100%";
+    confirmPassBtn.style.padding = "8px 10px";
+    confirmPassBtn.style.borderRadius = "8px";
+    confirmPassBtn.style.border = "none";
+    confirmPassBtn.style.background = "#2563eb";
+    confirmPassBtn.style.color = "#fff";
+    confirmPassBtn.style.cursor = "pointer";
+
+    async function submitPasswordChange() {
+        const oldPass = oldPassInput.value.trim();
+        const newPass = newPassInput.value.trim();
+
+        if (!oldPass || !newPass) {
+            statusMsg.style.color = "#f87171";
+            statusMsg.textContent = "Заполни старый и новый пароль";
+            return;
+        }
+
+        if (oldPass === newPass) {
+            statusMsg.style.color = "#f87171";
+            statusMsg.textContent = "Новый пароль должен отличаться от старого";
+            return;
+        }
+
+        confirmPassBtn.disabled = true;
+        try {
+            const res = await fetch("/api/password", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    old_pass: oldPass,
+                    new_pass: newPass,
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (!res.ok) {
+                statusMsg.style.color = "#f87171";
+                statusMsg.textContent = formatApiError(data, "Не удалось сменить пароль");
+                return;
+            }
+
+            oldPassInput.value = "";
+            newPassInput.value = "";
+            passwordBox.style.display = "none";
+            statusMsg.style.color = "#4ade80";
+            statusMsg.textContent = data.message || "Пароль успешно изменён";
+        } catch (err) {
+            console.error(err);
+            statusMsg.style.color = "#f87171";
+            statusMsg.textContent = "Ошибка сети при смене пароля";
+        } finally {
+            confirmPassBtn.disabled = false;
+        }
+    }
+
+    confirmPassBtn.addEventListener("click", submitPasswordChange);
+    newPassInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            submitPasswordChange();
+        }
+    });
+
+    passwordBox.append(oldPassInput, newPassInput, confirmPassBtn);
+
     const actionsBox = document.createElement("div");
     actionsBox.style.display = "flex";
     actionsBox.style.flexDirection = "column";
     actionsBox.style.gap = "8px";
     actionsBox.style.marginTop = "4px";
+
+    const changePassBtn = document.createElement("button");
+    changePassBtn.type = "button";
+    changePassBtn.textContent = "Сменить пароль";
+    changePassBtn.style.width = "100%";
+    changePassBtn.style.padding = "9px 10px";
+    changePassBtn.style.borderRadius = "8px";
+    changePassBtn.style.border = "1px solid rgba(255, 255, 255, 0.14)";
+    changePassBtn.style.background = "#1f2533";
+    changePassBtn.style.color = "#f9fafb";
+    changePassBtn.style.cursor = "pointer";
+    changePassBtn.addEventListener("click", () => {
+        const isHidden = passwordBox.style.display === "none";
+        passwordBox.style.display = isHidden ? "flex" : "none";
+        statusMsg.textContent = "";
+        if (isHidden) {
+            oldPassInput.focus();
+        }
+    });
 
     const logoutBtn = document.createElement("button");
     logoutBtn.type = "button";
@@ -286,7 +414,7 @@ function openProfileModal() {
             } else {
                 const data = await res.json().catch(() => ({}));
                 statusMsg.style.color = "#f87171";
-                statusMsg.textContent = data.detail || "Не удалось удалить аккаунт";
+                statusMsg.textContent = formatApiError(data, "Не удалось удалить аккаунт");
             }
         } catch (err) {
             console.error(err);
@@ -295,8 +423,8 @@ function openProfileModal() {
         }
     });
 
-    actionsBox.append(logoutBtn, deleteBtn);
-    modal.append(topRow, nameRow, editBox, handleEl, statusMsg, actionsBox);
+    actionsBox.append(changePassBtn, logoutBtn, deleteBtn);
+    modal.append(topRow, nameRow, editBox, handleEl, passwordBox, statusMsg, actionsBox);
     backdrop.append(modal);
 
     backdrop.addEventListener("click", (e) => {
@@ -437,7 +565,7 @@ searchInput.addEventListener("keydown", async (e) => {
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-            showSearchNotice(data.detail || "Пользователь не найден");
+            showSearchNotice(formatApiError(data, "Пользователь не найден"));
             return;
         }
 
