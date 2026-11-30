@@ -1,8 +1,54 @@
 const searchInput = document.getElementById("search-input");
 const chatList = document.getElementById("chat-list");
 const chatUserName = document.getElementById("chat-user-name");
+const messagesContainer = document.getElementById("messages-container");
+const searchErrorEl = document.getElementById("search-error");
 
 let currentUsername = null;
+let activeUsername = null;
+let searchNoticeTimer = null;
+const messagesByUser = {};
+
+function showSearchNotice(message) {
+    if (!searchInput) return;
+
+    let noticeEl = searchErrorEl;
+    if (!noticeEl) {
+        noticeEl = document.getElementById("search-notice");
+        if (!noticeEl) {
+            noticeEl = document.createElement("div");
+            noticeEl.id = "search-notice";
+            noticeEl.className = "search-notice";
+            noticeEl.style.color = "#ef4444";
+            noticeEl.style.fontSize = "12px";
+            noticeEl.style.marginTop = "6px";
+            searchInput.insertAdjacentElement("afterend", noticeEl);
+        }
+    }
+
+    noticeEl.textContent = message;
+    noticeEl.style.display = "block";
+
+    if (searchNoticeTimer) {
+        clearTimeout(searchNoticeTimer);
+    }
+    searchNoticeTimer = setTimeout(() => {
+        noticeEl.textContent = "";
+        noticeEl.style.display = "none";
+    }, 3000);
+}
+
+function clearSearchNotice() {
+    const noticeEl = searchErrorEl || document.getElementById("search-notice");
+    if (noticeEl) {
+        noticeEl.textContent = "";
+        noticeEl.style.display = "none";
+    }
+    if (searchNoticeTimer) {
+        clearTimeout(searchNoticeTimer);
+        searchNoticeTimer = null;
+    }
+}
 
 async function loadCurrentUser() {
     try {
@@ -16,19 +62,49 @@ async function loadCurrentUser() {
     }
 }
 
+function renderMessages(username) {
+    if (!messagesContainer) return;
+    messagesContainer.innerHTML = "";
+
+    if (!username) return;
+
+    const history = messagesByUser[username] || [];
+    for (const msg of history) {
+        const msgEl = document.createElement("div");
+        msgEl.className = `message ${msg.type || "outgoing"}`;
+
+        const bubbleEl = document.createElement("div");
+        bubbleEl.className = "message-bubble";
+        bubbleEl.textContent = msg.text;
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "message-time";
+        timeEl.textContent = msg.time || "";
+
+        msgEl.append(bubbleEl, timeEl);
+        messagesContainer.append(msgEl);
+    }
+}
+
 function setActiveChat(item) {
+    if (!item) return;
+
     document.querySelectorAll(".chat-item").forEach((el) => el.classList.remove("active"));
     item.classList.add("active");
+
+    activeUsername = item.dataset.username || null;
 
     const name = item.dataset.name || item.dataset.username;
     if (chatUserName) {
         chatUserName.textContent = name;
     }
+
+    renderMessages(activeUsername);
 }
 
 function addUserToList(user) {
     if (currentUsername && user.username === currentUsername) {
-        console.warn("Нельзя добавить самого себя");
+        showSearchNotice("Нельзя добавить самого себя");
         return;
     }
 
@@ -74,7 +150,7 @@ searchInput.addEventListener("keydown", async (e) => {
     if (!username) return;
 
     if (currentUsername && username === currentUsername) {
-        console.warn("Нельзя добавить самого себя");
+        showSearchNotice("Нельзя добавить самого себя");
         return;
     }
 
@@ -88,15 +164,27 @@ searchInput.addEventListener("keydown", async (e) => {
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-            console.warn(data.detail || "Пользователь не найден");
+            showSearchNotice(data.detail || "Пользователь не найден");
             return;
         }
 
+        clearSearchNotice();
         addUserToList(data);
         searchInput.value = "";
     } catch (err) {
         console.error("Ошибка запроса:", err);
+        showSearchNotice("Ошибка сети при поиске");
     }
 });
+
+// Переключение между чатами
+document.querySelectorAll(".chat-item").forEach((item) => {
+    item.addEventListener("click", () => setActiveChat(item));
+});
+
+const initialActive = document.querySelector(".chat-item.active") || document.querySelector(".chat-item");
+if (initialActive) {
+    setActiveChat(initialActive);
+}
 
 loadCurrentUser();
