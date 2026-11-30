@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pwdlib import PasswordHash
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 import uvicorn
@@ -205,6 +205,45 @@ def search(
         "name": result.name,
         "username": result.username,
     }
+
+
+class ProfileUpdate(BaseModel):
+    old_name: str | None = None
+    new_name: str = Field(..., min_length=1, max_length=50)
+
+
+@app.put("/api/profile")
+def rename(
+    data: ProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: Users | None = Depends(get_current_user),
+):
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Не авторизован")
+
+    new_name = data.new_name.strip()
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Имя не может быть пустым")
+
+    if new_name == current_user.name:
+        raise HTTPException(status_code=400, detail="Вы ввели такое же имя")
+
+    user = db.scalar(select(Users).where(Users.id == current_user.id))
+    if not user:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    user.name = new_name
+    db.commit()
+    db.refresh(user)
+
+    return {
+        "id": user.id,
+        "name": user.name,
+        "username": user.username,
+    }
+    
+
+
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

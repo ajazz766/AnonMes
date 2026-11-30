@@ -1,13 +1,22 @@
 const searchInput = document.getElementById("search-input");
 const chatList = document.getElementById("chat-list");
 const chatUserName = document.getElementById("chat-user-name");
+const chatAvatar = document.getElementById("chat-avatar") || document.querySelector(".chat-header .avatar");
 const messagesContainer = document.getElementById("messages-container");
 const searchErrorEl = document.getElementById("search-error");
+const profileBtn = document.getElementById("profile-btn") || document.querySelector(".profile-btn");
 
+let currentUser = null;
 let currentUsername = null;
 let activeUsername = null;
 let searchNoticeTimer = null;
+let profileModalBackdrop = null;
 const messagesByUser = {};
+
+function getInitialLetter(value) {
+    const clean = (value || "").trim();
+    return clean ? clean.slice(0, 1).toUpperCase() : "?";
+}
 
 function showSearchNotice(message) {
     if (!searchInput) return;
@@ -55,12 +64,263 @@ async function loadCurrentUser() {
         const res = await fetch("/me");
         if (res.ok) {
             const me = await res.json();
+            currentUser = me;
             currentUsername = me.username;
         }
     } catch (err) {
         console.error("Не удалось получить текущего юзера:", err);
     }
 }
+
+function closeProfileModal() {
+    if (profileModalBackdrop) {
+        profileModalBackdrop.remove();
+        profileModalBackdrop = null;
+    }
+}
+
+function openProfileModal() {
+    if (profileModalBackdrop) {
+        closeProfileModal();
+        return;
+    }
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "profile-modal-backdrop";
+    backdrop.style.position = "fixed";
+    backdrop.style.inset = "0";
+    backdrop.style.zIndex = "100";
+    backdrop.style.display = "flex";
+    backdrop.style.alignItems = "center";
+    backdrop.style.justifyContent = "center";
+    backdrop.style.background = "rgba(0, 0, 0, 0.65)";
+
+    const modal = document.createElement("div");
+    modal.className = "profile-modal";
+    modal.style.width = "100%";
+    modal.style.maxWidth = "320px";
+    modal.style.padding = "18px";
+    modal.style.borderRadius = "14px";
+    modal.style.background = "#141820";
+    modal.style.border = "1px solid rgba(255, 255, 255, 0.12)";
+    modal.style.boxShadow = "0 16px 40px rgba(0, 0, 0, 0.6)";
+    modal.style.color = "#f3f4f6";
+    modal.style.display = "flex";
+    modal.style.flexDirection = "column";
+    modal.style.gap = "12px";
+
+    const topRow = document.createElement("div");
+    topRow.style.display = "flex";
+    topRow.style.alignItems = "center";
+    topRow.style.justifyContent = "space-between";
+
+    const headerLabel = document.createElement("div");
+    headerLabel.style.fontSize = "12px";
+    headerLabel.style.textTransform = "uppercase";
+    headerLabel.style.letterSpacing = "0.06em";
+    headerLabel.style.opacity = "0.65";
+    headerLabel.textContent = "Настройки профиля";
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "✕";
+    closeBtn.style.background = "transparent";
+    closeBtn.style.border = "none";
+    closeBtn.style.color = "#9ca3af";
+    closeBtn.style.cursor = "pointer";
+    closeBtn.style.fontSize = "14px";
+    closeBtn.addEventListener("click", closeProfileModal);
+
+    topRow.append(headerLabel, closeBtn);
+
+    const nameRow = document.createElement("div");
+    nameRow.style.display = "flex";
+    nameRow.style.alignItems = "center";
+    nameRow.style.gap = "8px";
+
+    const nameText = document.createElement("span");
+    nameText.style.fontSize = "17px";
+    nameText.style.fontWeight = "600";
+    nameText.textContent = currentUser?.name || "Без имени";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.title = "Изменить имя";
+    editBtn.textContent = "✎";
+    editBtn.style.background = "rgba(255, 255, 255, 0.07)";
+    editBtn.style.border = "1px solid rgba(255, 255, 255, 0.12)";
+    editBtn.style.borderRadius = "6px";
+    editBtn.style.color = "#e5e7eb";
+    editBtn.style.cursor = "pointer";
+    editBtn.style.padding = "2px 7px";
+    editBtn.style.fontSize = "13px";
+
+    nameRow.append(nameText, editBtn);
+
+    const editBox = document.createElement("div");
+    editBox.style.display = "none";
+    editBox.style.gap = "6px";
+
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.maxLength = 50;
+    nameInput.value = currentUser?.name || "";
+    nameInput.style.flex = "1";
+    nameInput.style.padding = "7px 10px";
+    nameInput.style.borderRadius = "8px";
+    nameInput.style.border = "1px solid rgba(255, 255, 255, 0.16)";
+    nameInput.style.background = "#0d1017";
+    nameInput.style.color = "#f9fafb";
+
+    const saveNameBtn = document.createElement("button");
+    saveNameBtn.type = "button";
+    saveNameBtn.textContent = "Ок";
+    saveNameBtn.style.padding = "7px 12px";
+    saveNameBtn.style.borderRadius = "8px";
+    saveNameBtn.style.border = "none";
+    saveNameBtn.style.background = "#2563eb";
+    saveNameBtn.style.color = "#fff";
+    saveNameBtn.style.cursor = "pointer";
+
+    editBox.append(nameInput, saveNameBtn);
+
+    const statusMsg = document.createElement("div");
+    statusMsg.style.fontSize = "12px";
+    statusMsg.style.minHeight = "16px";
+    statusMsg.style.color = "#f87171";
+
+    editBtn.addEventListener("click", () => {
+        const isHidden = editBox.style.display === "none";
+        editBox.style.display = isHidden ? "flex" : "none";
+        statusMsg.textContent = "";
+        if (isHidden) {
+            nameInput.value = currentUser?.name || nameText.textContent;
+            nameInput.focus();
+        }
+    });
+
+    async function submitNameChange() {
+        const trimmed = nameInput.value.trim();
+        if (!trimmed) {
+            statusMsg.style.color = "#f87171";
+            statusMsg.textContent = "Введи имя";
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/profile", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ new_name: trimmed }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                statusMsg.style.color = "#f87171";
+                statusMsg.textContent = data.detail || "Не удалось обновить имя";
+                return;
+            }
+
+            currentUser = { ...currentUser, name: data.name || trimmed };
+            nameText.textContent = currentUser.name;
+            editBox.style.display = "none";
+            statusMsg.style.color = "#4ade80";
+            statusMsg.textContent = "Имя обновлено";
+        } catch (err) {
+            console.error(err);
+            statusMsg.style.color = "#f87171";
+            statusMsg.textContent = "Ошибка сети";
+        }
+    }
+
+    saveNameBtn.addEventListener("click", submitNameChange);
+    nameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            submitNameChange();
+        }
+    });
+
+    const handleEl = document.createElement("div");
+    handleEl.style.fontSize = "13px";
+    handleEl.style.opacity = "0.7";
+    handleEl.textContent = currentUser?.username ? `@${currentUser.username}` : "";
+
+    const actionsBox = document.createElement("div");
+    actionsBox.style.display = "flex";
+    actionsBox.style.flexDirection = "column";
+    actionsBox.style.gap = "8px";
+    actionsBox.style.marginTop = "4px";
+
+    const logoutBtn = document.createElement("button");
+    logoutBtn.type = "button";
+    logoutBtn.textContent = "Выйти";
+    logoutBtn.style.width = "100%";
+    logoutBtn.style.padding = "9px 10px";
+    logoutBtn.style.borderRadius = "8px";
+    logoutBtn.style.border = "1px solid rgba(255, 255, 255, 0.14)";
+    logoutBtn.style.background = "#1f2533";
+    logoutBtn.style.color = "#f9fafb";
+    logoutBtn.style.cursor = "pointer";
+    logoutBtn.addEventListener("click", async () => {
+        await fetch("/logout", { method: "POST" }).catch(() => {});
+        window.location.href = "/login";
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.textContent = "Удалить аккаунт";
+    deleteBtn.style.width = "100%";
+    deleteBtn.style.padding = "9px 10px";
+    deleteBtn.style.borderRadius = "8px";
+    deleteBtn.style.border = "1px solid rgba(239, 68, 68, 0.4)";
+    deleteBtn.style.background = "rgba(239, 68, 68, 0.14)";
+    deleteBtn.style.color = "#fca5a5";
+    deleteBtn.style.cursor = "pointer";
+    deleteBtn.addEventListener("click", async () => {
+        if (!window.confirm("Точно удалить аккаунт? Восстановить не получится.")) {
+            return;
+        }
+        try {
+            const res = await fetch("/me", { method: "DELETE" });
+            if (res.ok) {
+                window.location.href = "/register";
+            } else {
+                const data = await res.json().catch(() => ({}));
+                statusMsg.style.color = "#f87171";
+                statusMsg.textContent = data.detail || "Не удалось удалить аккаунт";
+            }
+        } catch (err) {
+            console.error(err);
+            statusMsg.style.color = "#f87171";
+            statusMsg.textContent = "Ошибка сети при удалении";
+        }
+    });
+
+    actionsBox.append(logoutBtn, deleteBtn);
+    modal.append(topRow, nameRow, editBox, handleEl, statusMsg, actionsBox);
+    backdrop.append(modal);
+
+    backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) {
+            closeProfileModal();
+        }
+    });
+
+    document.body.append(backdrop);
+    profileModalBackdrop = backdrop;
+}
+
+if (profileBtn) {
+    profileBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openProfileModal();
+    });
+}
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        closeProfileModal();
+    }
+});
 
 function renderMessages(username) {
     if (!messagesContainer) return;
@@ -99,7 +359,20 @@ function setActiveChat(item) {
         chatUserName.textContent = name;
     }
 
+    if (chatAvatar) {
+        chatAvatar.textContent = getInitialLetter(item.dataset.username || name);
+    }
+
     renderMessages(activeUsername);
+}
+
+function syncInitialAvatars() {
+    document.querySelectorAll(".chat-item").forEach((item) => {
+        const avatar = item.querySelector(".avatar");
+        if (avatar) {
+            avatar.textContent = getInitialLetter(item.dataset.username || item.dataset.name);
+        }
+    });
 }
 
 function addUserToList(user) {
@@ -121,7 +394,7 @@ function addUserToList(user) {
 
     const avatar = document.createElement("div");
     avatar.className = "avatar";
-    avatar.textContent = user.name.slice(0, 2).toUpperCase();
+    avatar.textContent = getInitialLetter(user.username || user.name);
 
     const info = document.createElement("div");
     info.className = "chat-item-info";
@@ -181,6 +454,8 @@ searchInput.addEventListener("keydown", async (e) => {
 document.querySelectorAll(".chat-item").forEach((item) => {
     item.addEventListener("click", () => setActiveChat(item));
 });
+
+syncInitialAvatars();
 
 const initialActive = document.querySelector(".chat-item.active") || document.querySelector(".chat-item");
 if (initialActive) {
