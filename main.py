@@ -241,7 +241,32 @@ def rename(
         "name": user.name,
         "username": user.username,
     }
-    
+
+
+@app.delete("/me")
+def delete_account(response: Response, db: Session = Depends(get_db), current_user: Users | None = Depends(get_current_user)):
+    if current_user is None:
+            raise HTTPException(status_code=401, detail="Не авторизован")
+
+    user = db.scalar(select(Users).where(Users.id == current_user.id))
+    if not user:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    db.delete(user)
+    db.commit()
+    response.delete_cookie(key=COOKIE_NAME, path="/", samesite="lax")
+    return {"status": "deleted"}
+
+
+@app.post("/logout")
+def logout(response: Response):
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+    )
+    return {"status": "logged_out"}
 
 
 
