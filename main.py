@@ -206,6 +206,68 @@ def search(
         "username": result.username,
     }
 
+class ProfileUpdate(BaseModel):
+    old_name: str | None = None
+    new_name: str = Field(..., min_length=1, max_length=50)
+
+
+@app.put("/api/profile")
+def rename(
+    data: ProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: Users | None = Depends(get_current_user),
+):
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Не авторизован")
+
+    new_name = data.new_name.strip()
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Имя не может быть пустым")
+
+    if new_name == current_user.name:
+        raise HTTPException(status_code=400, detail="Вы ввели такое же имя")
+
+    user = db.scalar(select(Users).where(Users.id == current_user.id))
+    if not user:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    user.name = new_name
+    db.commit()
+    db.refresh(user)
+
+    return {
+        "id": user.id,
+        "name": user.name,
+        "username": user.username,
+    }
+    
+
+
+@app.delete("/me")
+def delete_account(response: Response, db: Session = Depends(get_db), current_user: Users | None = Depends(get_current_user)):
+    if current_user is None:
+            raise HTTPException(status_code=401, detail="Не авторизован")
+
+    user = db.scalar(select(Users).where(Users.id == current_user.id))
+    if not user:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+    db.delete(user)
+    db.commit()
+    response.delete_cookie(key=COOKIE_NAME, path="/", samesite="lax")
+    return {"status": "deleted"}
+
+
+@app.post("/logout")
+def logout(response: Response):
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+    )
+    return {"status": "logged_out"}
+
 
 class ChangePassword(BaseModel):
     old_pass: str = Field(min_length=1, max_length=128)
