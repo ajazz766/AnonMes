@@ -1,4 +1,4 @@
-from collections import deque
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import json
 import os
@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pwdlib import PasswordHash
 from pydantic import BaseModel, Field
-from sqlalchemy import String, create_engine, select
+from sqlalchemy import Integer, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 import uvicorn
 
@@ -39,6 +39,9 @@ MAX_CONNECTIONS_PER_USER = 5
 RATE_LIMIT_MAX_MESSAGES = 10
 RATE_LIMIT_WINDOW_SECONDS = 5.0
 
+AUTH_RATE_LIMIT_MAX = 10
+AUTH_RATE_LIMIT_WINDOW = 60.0
+
 raw_origins = os.getenv(
     "ALLOWED_ORIGINS",
     "http://127.0.0.1:8000,http://localhost:8000",
@@ -51,6 +54,23 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 serializer = URLSafeTimedSerializer(SECRET_KEY)
 password_hash = PasswordHash.recommended()
 
+_auth_attempts: dict[str, deque[float]] = defaultdict(deque)
+
+
+def check_auth_rate_limit(request: Request, bucket: str) -> None:
+    ip = request.client.host if request.client else "unknown"
+    key = f"{bucket}:{ip}"
+    now = time.monotonic()
+    q = _auth_attempts[key]
+    while q and now - q[0] > AUTH_RATE_LIMIT_WINDOW:
+        q.popleft()
+    if len(q) >= AUTH_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много попыток, подожди минуту",
+        )
+    q.append(now)
+
 
 def hash_password(plain_password: str) -> str:
     return password_hash.hash(plain_password)
@@ -60,8 +80,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
-def set_auth_cookie(response: Response, user_id: int) -> None:
-    token = serializer.dumps({"user_id": user_id})
+def set_auth_cookie(response: Response, user_id: int, session_version: int) -> None:
+    token = serializer.dumps({"user_id": user_id, "ver": session_version})
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
@@ -90,6 +110,7 @@ class Users(Base):
     name: Mapped[str] = mapped_column(String(50))
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     password: Mapped[str] = mapped_column(String(255))
+    session_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
 
 def get_user_by_token(token: str | None, db: Session) -> Users | None:
@@ -102,10 +123,15 @@ def get_user_by_token(token: str | None, db: Session) -> Users | None:
         return None
 
     user_id = payload.get("user_id")
-    if not isinstance(user_id, int):
+    token_ver = payload.get("ver")
+    if not isinstance(user_id, int) or not isinstance(token_ver, int):
         return None
 
-    return db.scalar(select(Users).where(Users.id == user_id))
+    user = db.scalar(select(Users).where(Users.id == user_id))
+    if user is None or user.session_version != token_ver:
+        return None
+
+    return user
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> Users | None:
@@ -127,13 +153,10 @@ def is_origin_allowed(websocket: WebSocket) -> bool:
 
 class ConnectionManager:
     def __init__(self) -> None:
-        # Ключуемся строго по user_id, чтобы освободившийся username не привязался к старым сокетам
         self.active_connections: dict[int, set[WebSocket]] = {}
         self.user_id_by_username: dict[str, int] = {}
         self.username_by_user_id: dict[int, str] = {}
-        # Согласие: recipient_id -> set(sender_id)
         self.allowed_senders: dict[int, set[int]] = {}
-        # Блок-лист: recipient_id -> set(blocked_sender_id)
         self.blocked_senders: dict[int, set[int]] = {}
 
     def can_connect(self, user_id: int) -> bool:
@@ -232,9 +255,9 @@ def get_main_page(user: Users | None = Depends(get_current_user)):
 
 
 class AuthRequest(BaseModel):
-    name: str
-    username: str
-    password: str
+    name: str = Field(min_length=1, max_length=50)
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=6, max_length=128)
 
 
 @app.get("/register")
@@ -243,7 +266,14 @@ def registration():
 
 
 @app.post("/register")
-def reg(data: AuthRequest, response: Response, db: Session = Depends(get_db)):
+def reg(
+    data: AuthRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request, "register")
+
     check_name = data.name.strip()
     check_username = data.username.strip()
 
@@ -254,12 +284,17 @@ def reg(data: AuthRequest, response: Response, db: Session = Depends(get_db)):
     if exists:
         raise HTTPException(status_code=400, detail="Этот юзернейм занят")
 
-    user = Users(name=check_name, username=check_username, password=hash_password(data.password))
+    user = Users(
+        name=check_name,
+        username=check_username,
+        password=hash_password(data.password),
+        session_version=1,
+    )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    set_auth_cookie(response, user.id)
+    set_auth_cookie(response, user.id, user.session_version)
     return {"id": user.id, "username": user.username, "name": user.name}
 
 
@@ -269,12 +304,18 @@ def log():
 
 
 class loginSchema(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=1, max_length=128)
 
 
 @app.post("/login")
-def login(data: loginSchema, response: Response, db: Session = Depends(get_db)):
+def login(
+    data: loginSchema,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request, "login")
+
     check_username = data.username.strip()
     if not check_username or not data.password:
         raise HTTPException(status_code=400, detail="Введи логин и пароль")
@@ -284,12 +325,12 @@ def login(data: loginSchema, response: Response, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
 
     redirect = RedirectResponse(url="/", status_code=303)
-    set_auth_cookie(redirect, proverka.id)
+    set_auth_cookie(redirect, proverka.id, proverka.session_version)
     return redirect
 
 
 class searchUser(BaseModel):
-    username: str
+    username: str = Field(min_length=1, max_length=50)
 
 
 @app.get("/me")
@@ -323,8 +364,6 @@ def search(
     if not result:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
-    # Искавший пользователь сразу готов принимать ответы от найденного,
-    # а получатель увидит запрос «Принять / Отклонить» при первом входящем
     manager.allow_sender(current_user.id, result.id)
 
     return {
@@ -411,35 +450,38 @@ async def logout(
 
 class ChangePassword(BaseModel):
     old_pass: str = Field(min_length=1, max_length=128)
-    new_pass: str = Field(min_length=1, max_length=128)
+    new_pass: str = Field(min_length=6, max_length=128)
 
 
 @app.put("/api/password")
 async def change_pass(
     data: ChangePassword,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: Users | None = Depends(get_current_user),
 ):
     if current_user is None:
         raise HTTPException(status_code=401, detail="Не авторизован")
 
-    check_old_pass = data.old_pass.strip()
-    check_new_pass = data.new_pass.strip()
-    if not check_old_pass or not check_new_pass:
+    if not data.old_pass or not data.new_pass:
         raise HTTPException(status_code=400, detail="Поле не может быть пустым")
 
-    if check_old_pass == check_new_pass:
+    if data.old_pass == data.new_pass:
         raise HTTPException(status_code=400, detail="Новый пароль должен отличаться от старого")
 
     user = db.scalar(select(Users).where(Users.id == current_user.id))
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
-    if not verify_password(check_old_pass, user.password):
+    if not verify_password(data.old_pass, user.password):
         raise HTTPException(status_code=400, detail="Неверный текущий пароль")
 
-    user.password = hash_password(check_new_pass)
+    user.password = hash_password(data.new_pass)
+    user.session_version += 1
     db.commit()
+    db.refresh(user)
+
+    set_auth_cookie(response, user.id, user.session_version)
     await manager.close_user_connections(user.id, code=4001)
 
     return {"message": "Пароль успешно изменён"}
@@ -493,7 +535,6 @@ async def ws(websocket: WebSocket):
 
             action = data.get("action") or "message"
 
-            # Управление согласием на входящие от незнакомцев
             if action in ("allow_user", "block_user"):
                 target_username = data.get("username")
                 if not isinstance(target_username, str) or not target_username.strip():
@@ -558,7 +599,6 @@ async def ws(websocket: WebSocket):
                 })
                 continue
 
-            # Если получатель ещё не разрешил отправителя — шлём как запрос на общение
             requires_consent = not manager.is_sender_allowed(recipient_db.id, sender_db.id)
 
             payload = {
