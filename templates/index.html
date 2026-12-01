@@ -32,69 +32,31 @@
             </div>
 
             <!-- Список чатов / результатов поиска -->
-            <div class="chat-list" id="chat-list">
-                <div class="chat-item active" data-username="user1">
-                    <div class="avatar">avatar</div>
-                    <div class="chat-item-info">
-                        <span class="chat-item-name">Имя собеседника</span>
-                        <span class="chat-item-preview">Последнее сообщение...</span>
-                    </div>
-                </div>
-
-                <div class="chat-item" data-username="user2">
-                    <div class="avatar">avatar</div>
-                    <div class="chat-item-info">
-                        <span class="chat-item-name">Имя собеседника</span>
-                        <span class="chat-item-preview">@username</span>
-                    </div>
-                </div>
-
-                <div class="chat-item" data-username="user3">
-                    <div class="avatar">avatar</div>
-                    <div class="chat-item-info">
-                        <span class="chat-item-name">Имя собеседника</span>
-                        <span class="chat-item-preview">@username</span>
-                    </div>
-                </div>
-            </div>
+            <div class="chat-list" id="chat-list"></div>
         </aside>
 
         <!-- Правая область (чат) -->
         <main class="chat-area">
-            <!-- Заглушка, когда ни один чат не открыт (можно скрывать классом .hidden) -->
-            <div class="empty-state hidden" id="empty-state">
+            <!-- Заглушка, когда ни один чат не открыт -->
+            <div class="empty-state" id="empty-state">
                 <p>Выбери собеседника или найди по нику, чтобы начать чат</p>
                 <span>Сообщения живут только в оперативной памяти текущей сессии</span>
             </div>
 
             <!-- Активное окно чата -->
-            <div class="chat-window" id="chat-window">
+            <div class="chat-window hidden" id="chat-window">
                 <header class="chat-header">
                     <div class="chat-header-user">
-                        <div class="avatar avatar-sm">avatar</div>
+                        <div class="avatar avatar-sm" id="chat-avatar">?</div>
                         <div>
-                            <div class="chat-header-name" id="chat-user-name">Имя собеседника</div>
+                            <div class="chat-header-name" id="chat-user-name"></div>
                             <div class="chat-header-status" id="chat-user-status">в сети</div>
                         </div>
                     </div>
                     <div class="chat-header-badge">in-memory</div>
                 </header>
 
-                <div class="messages-container" id="messages-container">
-                    <div class="message incoming">
-                        <div class="message-bubble">
-                            ффф
-                        </div>
-                        <span class="message-time">01:14</span>
-                    </div>
-
-                    <div class="message outgoing">
-                        <div class="message-bubble">
-                            ввв
-                        </div>
-                        <span class="message-time">01:15</span>
-                    </div>
-                </div>
+                <div class="messages-container" id="messages-container"></div>
 
                 <form class="chat-input-bar" id="message-form">
                     <input 

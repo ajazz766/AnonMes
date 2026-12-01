@@ -6,16 +6,50 @@ const messagesContainer = document.getElementById("messages-container");
 const searchErrorEl = document.getElementById("search-error");
 const profileBtn = document.getElementById("profile-btn") || document.querySelector(".profile-btn");
 
+const emptyState = document.getElementById("empty-state");
+const chatWindow = document.getElementById("chat-window");
+
+const messageForm = document.getElementById("message-form") || document.querySelector(".chat-input-form");
+const messageInput =
+    document.getElementById("message-input") ||
+    document.getElementById("chat-input") ||
+    document.querySelector(".message-input, .chat-input, textarea, input[type='text']:not(#search-input)");
+const sendBtn = document.getElementById("send-btn") || document.querySelector(".send-btn");
+
+const MAX_MESSAGE_LENGTH = 2000;
+
 let currentUser = null;
 let currentUsername = null;
 let activeUsername = null;
 let searchNoticeTimer = null;
 let profileModalBackdrop = null;
+let chatRequestModalBackdrop = null;
+let declinedModalBackdrop = null;
+let ws = null;
+let wsReconnectTimer = null;
+
 const messagesByUser = {};
+const pendingRequestsByUser = {};
+const declinedByUsers = new Set();
 
 function getInitialLetter(value) {
     const clean = (value || "").trim();
     return clean ? clean.slice(0, 1).toUpperCase() : "?";
+}
+
+function formatNowTime() {
+    const now = new Date();
+    return now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function syncChatViewport() {
+    const hasActiveChat = Boolean(activeUsername);
+    if (emptyState) {
+        emptyState.classList.toggle("hidden", hasActiveChat);
+    }
+    if (chatWindow) {
+        chatWindow.classList.toggle("hidden", !hasActiveChat);
+    }
 }
 
 function showSearchNotice(message) {
@@ -67,6 +101,352 @@ function formatApiError(data, fallback = "Произошла ошибка") {
     return data.detail || fallback;
 }
 
+function updateChatPreview(username, text) {
+    if (!chatList || !username) return;
+    const item = chatList.querySelector(`[data-username="${CSS.escape(username)}"]`);
+    if (!item) return;
+
+    const previewEl = item.querySelector(".chat-item-preview");
+    if (previewEl) {
+        previewEl.textContent = text;
+    }
+}
+
+function appendMessageToState(peerUsername, messageObj) {
+    if (!peerUsername) return;
+
+    if (!messagesByUser[peerUsername]) {
+        messagesByUser[peerUsername] = [];
+    }
+    messagesByUser[peerUsername].push(messageObj);
+    updateChatPreview(peerUsername, messageObj.text);
+
+    if (activeUsername === peerUsername) {
+        renderMessages(activeUsername);
+    }
+}
+
+function closeDeclinedModal() {
+    if (declinedModalBackdrop) {
+        declinedModalBackdrop.remove();
+        declinedModalBackdrop = null;
+    }
+}
+
+function openDeclinedNoticeModal(targetUsername) {
+    closeDeclinedModal();
+
+    const cleanTarget = (targetUsername || "").trim();
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "declined-modal-backdrop";
+    backdrop.style.position = "fixed";
+    backdrop.style.inset = "0";
+    backdrop.style.zIndex = "130";
+    backdrop.style.display = "flex";
+    backdrop.style.alignItems = "center";
+    backdrop.style.justifyContent = "center";
+    backdrop.style.background = "rgba(0, 0, 0, 0.7)";
+    backdrop.style.padding = "16px";
+
+    const modal = document.createElement("div");
+    modal.className = "declined-modal";
+    modal.style.width = "100%";
+    modal.style.maxWidth = "340px";
+    modal.style.padding = "20px";
+    modal.style.borderRadius = "14px";
+    modal.style.background = "#141820";
+    modal.style.border = "1px solid rgba(255, 255, 255, 0.14)";
+    modal.style.boxShadow = "0 18px 44px rgba(0, 0, 0, 0.65)";
+    modal.style.color = "#f3f4f6";
+    modal.style.display = "flex";
+    modal.style.flexDirection = "column";
+    modal.style.gap = "12px";
+
+    const titleEl = document.createElement("div");
+    titleEl.style.fontSize = "17px";
+    titleEl.style.fontWeight = "600";
+    titleEl.style.lineHeight = "1.35";
+    titleEl.textContent = cleanTarget
+        ? `@${cleanTarget} отклонил запрос на общение`
+        : "Запрос на общение отклонён";
+
+    const descEl = document.createElement("div");
+    descEl.style.fontSize = "13px";
+    descEl.style.color = "#9ca3af";
+    descEl.style.lineHeight = "1.4";
+    descEl.textContent = "Пользователь не принял приглашение к переписке.";
+
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.textContent = "Понятно";
+    okBtn.style.marginTop = "4px";
+    okBtn.style.width = "100%";
+    okBtn.style.padding = "10px 12px";
+    okBtn.style.borderRadius = "8px";
+    okBtn.style.border = "none";
+    okBtn.style.background = "#2563eb";
+    okBtn.style.color = "#ffffff";
+    okBtn.style.fontWeight = "600";
+    okBtn.style.cursor = "pointer";
+    okBtn.addEventListener("click", closeDeclinedModal);
+
+    modal.append(titleEl, descEl, okBtn);
+    backdrop.append(modal);
+
+    backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) {
+            closeDeclinedModal();
+        }
+    });
+
+    document.body.append(backdrop);
+    declinedModalBackdrop = backdrop;
+}
+
+function closeChatRequestModal() {
+    if (chatRequestModalBackdrop) {
+        chatRequestModalBackdrop.remove();
+        chatRequestModalBackdrop = null;
+    }
+}
+
+function openNextChatRequestModal() {
+    if (chatRequestModalBackdrop) return;
+
+    const senders = Object.keys(pendingRequestsByUser);
+    if (!senders.length) return;
+
+    const senderUsername = senders[0];
+    const reqQueue = pendingRequestsByUser[senderUsername] || [];
+    const latest = reqQueue[reqQueue.length - 1];
+    if (!latest) {
+        delete pendingRequestsByUser[senderUsername];
+        openNextChatRequestModal();
+        return;
+    }
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "chat-request-modal-backdrop";
+    backdrop.style.position = "fixed";
+    backdrop.style.inset = "0";
+    backdrop.style.zIndex = "120";
+    backdrop.style.display = "flex";
+    backdrop.style.alignItems = "center";
+    backdrop.style.justifyContent = "center";
+    backdrop.style.background = "rgba(0, 0, 0, 0.7)";
+    backdrop.style.padding = "16px";
+
+    const modal = document.createElement("div");
+    modal.className = "chat-request-modal";
+    modal.style.width = "100%";
+    modal.style.maxWidth = "360px";
+    modal.style.padding = "20px";
+    modal.style.borderRadius = "14px";
+    modal.style.background = "#141820";
+    modal.style.border = "1px solid rgba(255, 255, 255, 0.14)";
+    modal.style.boxShadow = "0 18px 44px rgba(0, 0, 0, 0.65)";
+    modal.style.color = "#f3f4f6";
+    modal.style.display = "flex";
+    modal.style.flexDirection = "column";
+    modal.style.gap = "14px";
+
+    const titleEl = document.createElement("div");
+    titleEl.style.fontSize = "17px";
+    titleEl.style.fontWeight = "600";
+    titleEl.style.lineHeight = "1.35";
+    titleEl.textContent = `${latest.fromName} (@${senderUsername}) хочет с вами общаться`;
+
+    const previewBox = document.createElement("div");
+    previewBox.style.padding = "10px 12px";
+    previewBox.style.borderRadius = "10px";
+    previewBox.style.background = "#0d1017";
+    previewBox.style.border = "1px solid rgba(255, 255, 255, 0.08)";
+    previewBox.style.fontSize = "13px";
+    previewBox.style.color = "#d1d5db";
+    previewBox.style.wordBreak = "break-word";
+    previewBox.textContent = latest.text;
+
+    const actionsRow = document.createElement("div");
+    actionsRow.style.display = "flex";
+    actionsRow.style.gap = "10px";
+    actionsRow.style.marginTop = "2px";
+
+    const acceptBtn = document.createElement("button");
+    acceptBtn.type = "button";
+    acceptBtn.textContent = "Принять";
+    acceptBtn.style.flex = "1";
+    acceptBtn.style.padding = "10px 12px";
+    acceptBtn.style.borderRadius = "8px";
+    acceptBtn.style.border = "none";
+    acceptBtn.style.background = "#16a34a";
+    acceptBtn.style.color = "#ffffff";
+    acceptBtn.style.fontWeight = "600";
+    acceptBtn.style.cursor = "pointer";
+
+    const declineBtn = document.createElement("button");
+    declineBtn.type = "button";
+    declineBtn.textContent = "Отклонить";
+    declineBtn.style.flex = "1";
+    declineBtn.style.padding = "10px 12px";
+    declineBtn.style.borderRadius = "8px";
+    declineBtn.style.border = "1px solid rgba(239, 68, 68, 0.45)";
+    declineBtn.style.background = "rgba(239, 68, 68, 0.16)";
+    declineBtn.style.color = "#fca5a5";
+    declineBtn.style.fontWeight = "600";
+    declineBtn.style.cursor = "pointer";
+
+    acceptBtn.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ action: "allow_user", username: senderUsername }));
+        }
+
+        addUserToList({ username: senderUsername, name: latest.fromName }, { activate: true });
+
+        for (const item of pendingRequestsByUser[senderUsername] || []) {
+            appendMessageToState(senderUsername, {
+                type: "incoming",
+                text: item.text,
+                time: item.time,
+            });
+        }
+
+        delete pendingRequestsByUser[senderUsername];
+        closeChatRequestModal();
+        openNextChatRequestModal();
+    });
+
+    declineBtn.addEventListener("click", () => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ action: "block_user", username: senderUsername }));
+        }
+
+        delete pendingRequestsByUser[senderUsername];
+        closeChatRequestModal();
+        openNextChatRequestModal();
+    });
+
+    actionsRow.append(acceptBtn, declineBtn);
+    modal.append(titleEl, previewBox, actionsRow);
+    backdrop.append(modal);
+
+    document.body.append(backdrop);
+    chatRequestModalBackdrop = backdrop;
+}
+
+function connectWebSocket() {
+    if (!currentUsername) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+
+    if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+    }
+
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+        console.log("[WS] Подключено как", currentUsername);
+    };
+
+    ws.onmessage = (event) => {
+        let data;
+        try {
+            data = JSON.parse(event.data);
+        } catch {
+            return;
+        }
+
+        if (data.type === "message" && typeof data.from === "string" && typeof data.text === "string") {
+            if (!chatList.querySelector(`[data-username="${CSS.escape(data.from)}"]`)) {
+                return;
+            }
+
+            appendMessageToState(data.from, {
+                type: "incoming",
+                text: data.text,
+                time: formatNowTime(),
+            });
+        } else if (data.type === "message_request" && typeof data.from === "string" && typeof data.text === "string") {
+            if (!pendingRequestsByUser[data.from]) {
+                pendingRequestsByUser[data.from] = [];
+            }
+            pendingRequestsByUser[data.from].push({
+                fromName: data.from_name || data.from,
+                text: data.text,
+                time: formatNowTime(),
+            });
+            openNextChatRequestModal();
+        } else if (data.type === "status") {
+            if (data.status === "offline") {
+                console.log(`[WS] Пользователь ${data.to} сейчас оффлайн`);
+            } else if (data.status === "blocked") {
+                if (typeof data.to === "string" && data.to.trim()) {
+                    declinedByUsers.add(data.to.trim());
+                }
+                openDeclinedNoticeModal(data.to);
+            }
+        } else if (data.type === "error") {
+            console.warn("[WS] Ошибка сервера:", data.detail);
+        }
+    };
+
+    ws.onclose = (event) => {
+        console.log("[WS] Соединение закрыто:", event.code);
+        ws = null;
+        if (event.code !== 1008 && event.code !== 4001 && currentUsername) {
+            wsReconnectTimer = setTimeout(connectWebSocket, 2000);
+        }
+    };
+
+    ws.onerror = (err) => {
+        console.error("[WS] Ошибка сокета:", err);
+    };
+}
+
+function sendChatMessage(rawText) {
+    const text = (rawText || "").trim();
+    if (!text) return false;
+
+    if (text.length > MAX_MESSAGE_LENGTH) {
+        console.warn(`[WS] Превышен лимит ${MAX_MESSAGE_LENGTH} символов`);
+        return false;
+    }
+
+    if (!activeUsername) {
+        console.warn("[WS] Сначала выбери собеседника");
+        return false;
+    }
+
+    if (declinedByUsers.has(activeUsername)) {
+        openDeclinedNoticeModal(activeUsername);
+        return false;
+    }
+
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+        console.warn("[WS] WebSocket ещё не подключён");
+        connectWebSocket();
+        return false;
+    }
+
+    ws.send(JSON.stringify({
+        to: activeUsername,
+        text,
+    }));
+
+    appendMessageToState(activeUsername, {
+        type: "outgoing",
+        text,
+        time: formatNowTime(),
+    });
+
+    return true;
+}
+
 async function loadCurrentUser() {
     try {
         const res = await fetch("/me");
@@ -74,6 +454,7 @@ async function loadCurrentUser() {
             const me = await res.json();
             currentUser = me;
             currentUsername = me.username;
+            connectWebSocket();
         }
     } catch (err) {
         console.error("Не удалось получить текущего юзера:", err);
@@ -389,6 +770,7 @@ function openProfileModal() {
     logoutBtn.style.color = "#f9fafb";
     logoutBtn.style.cursor = "pointer";
     logoutBtn.addEventListener("click", async () => {
+        currentUsername = null;
         await fetch("/logout", { method: "POST" }).catch(() => {});
         window.location.href = "/login";
     });
@@ -410,6 +792,7 @@ function openProfileModal() {
         try {
             const res = await fetch("/me", { method: "DELETE" });
             if (res.ok) {
+                currentUsername = null;
                 window.location.href = "/register";
             } else {
                 const data = await res.json().catch(() => ({}));
@@ -447,6 +830,7 @@ if (profileBtn) {
 document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
         closeProfileModal();
+        closeDeclinedModal();
     }
 });
 
@@ -472,6 +856,8 @@ function renderMessages(username) {
         msgEl.append(bubbleEl, timeEl);
         messagesContainer.append(msgEl);
     }
+
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
 }
 
 function setActiveChat(item) {
@@ -481,6 +867,7 @@ function setActiveChat(item) {
     item.classList.add("active");
 
     activeUsername = item.dataset.username || null;
+    syncChatViewport();
 
     const name = item.dataset.name || item.dataset.username;
     if (chatUserName) {
@@ -503,7 +890,7 @@ function syncInitialAvatars() {
     });
 }
 
-function addUserToList(user) {
+function addUserToList(user, { activate = true } = {}) {
     if (currentUsername && user.username === currentUsername) {
         showSearchNotice("Нельзя добавить самого себя");
         return;
@@ -511,7 +898,9 @@ function addUserToList(user) {
 
     const existing = chatList.querySelector(`[data-username="${CSS.escape(user.username)}"]`);
     if (existing) {
-        setActiveChat(existing);
+        if (activate) {
+            setActiveChat(existing);
+        }
         return;
     }
 
@@ -541,7 +930,9 @@ function addUserToList(user) {
     item.addEventListener("click", () => setActiveChat(item));
 
     chatList.prepend(item);
-    setActiveChat(item);
+    if (activate) {
+        setActiveChat(item);
+    }
 }
 
 searchInput.addEventListener("keydown", async (e) => {
@@ -570,7 +961,7 @@ searchInput.addEventListener("keydown", async (e) => {
         }
 
         clearSearchNotice();
-        addUserToList(data);
+        addUserToList(data, { activate: true });
         searchInput.value = "";
     } catch (err) {
         console.error("Ошибка запроса:", err);
@@ -578,7 +969,36 @@ searchInput.addEventListener("keydown", async (e) => {
     }
 });
 
-// Переключение между чатами
+if (messageForm && messageInput) {
+    messageForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (sendChatMessage(messageInput.value)) {
+            messageInput.value = "";
+            messageInput.focus();
+        }
+    });
+}
+
+if (messageInput) {
+    messageInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !messageForm) {
+            e.preventDefault();
+            if (sendChatMessage(messageInput.value)) {
+                messageInput.value = "";
+            }
+        }
+    });
+}
+
+if (sendBtn && messageInput) {
+    sendBtn.addEventListener("click", () => {
+        if (sendChatMessage(messageInput.value)) {
+            messageInput.value = "";
+            messageInput.focus();
+        }
+    });
+}
+
 document.querySelectorAll(".chat-item").forEach((item) => {
     item.addEventListener("click", () => setActiveChat(item));
 });
@@ -588,6 +1008,8 @@ syncInitialAvatars();
 const initialActive = document.querySelector(".chat-item.active") || document.querySelector(".chat-item");
 if (initialActive) {
     setActiveChat(initialActive);
+} else {
+    syncChatViewport();
 }
 
 loadCurrentUser();
